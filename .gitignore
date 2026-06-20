@@ -12,6 +12,7 @@ tmp/
 temp/
 generated/
 outputs/
+smoke-results/
 *.generated.mp4
 *.generated.mov
 *.generated.webm

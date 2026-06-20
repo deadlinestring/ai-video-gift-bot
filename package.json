@@ -7,6 +7,7 @@
   "scripts": {
     "dev:bot": "npm run dev -w @gift/bot",
     "dev:worker": "npm run dev -w @gift/worker",
+    "smoke:basic-video": "tsx apps/worker/src/smoke-basic-video.ts",
     "build": "tsc -b",
     "typecheck": "tsc -b --pretty false",
     "test": "vitest run --config vitest.config.mjs",

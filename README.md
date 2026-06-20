@@ -78,6 +78,11 @@ The local storage directory defaults to `./storage`. The bot downloads the large
 | `IMAGE_PROVIDER` | `mock` in stage 1 |
 | `IMAGE_TO_VIDEO_PROVIDER` | `mock` in stage 1 |
 | `PAYMENT_PROVIDER` | `mock` in stage 1 |
+| `RUN_PAID_SMOKE_TEST` | Explicit opt-in for real providers in the local smoke command |
+| `SMOKE_PHOTO_PATH` | Optional local JPG/PNG for the smoke video |
+| `SMOKE_OUTPUT_DIR` | Smoke storage root; defaults to `storage/smoke-results` |
+| `SMOKE_SEND_TELEGRAM_RESULT` | Send smoke result only when explicitly `true` |
+| `SMOKE_NOTIFY_ADMIN` | Send smoke lifecycle notices only when explicitly `true` |
 
 Unknown providers and missing/invalid variables stop startup immediately. Never commit `.env`.
 
@@ -123,6 +128,30 @@ TTS_MAX_POLL_ATTEMPTS=40
 ```
 
 Run the bot and worker with the same commands shown above. The worker submits an asynchronous GenAPI task, polls it, downloads the temporary result, and persists the audio through the configured `StorageProvider`. It never silently falls back to mock. Retries reuse an existing generated-audio asset instead of creating another paid task. Use only a licensed/preconfigured voice; this integration does not clone or impersonate real people. Never commit a real GenAPI key.
+
+## Running a local BASIC_VIDEO smoke test
+
+With PostgreSQL running and migrations applied, generate one local MP4 using mock LLM/TTS providers:
+
+```bash
+npm run smoke:basic-video
+```
+
+The smoke command does not require Redis, a Telegram bot token, or Telegram UI by default. If no photo is supplied, it creates a safe local placeholder PNG. Results are written beneath `storage/smoke-results` unless `SMOKE_OUTPUT_DIR` is set. ffmpeg must be available on `PATH`.
+
+Use a custom local JPG or PNG:
+
+```bash
+SMOKE_PHOTO_PATH=./test-photo.jpg npm run smoke:basic-video
+```
+
+Real providers require an explicit paid-call opt-in in addition to their normal credentials:
+
+```bash
+RUN_PAID_SMOKE_TEST=true LLM_PROVIDER=proxyapi TTS_PROVIDER=genapi npm run smoke:basic-video
+```
+
+Real providers can spend API balance. Never commit `.env`, API keys, source photos, generated audio, or generated MP4 files. Paid providers are refused unless `RUN_PAID_SMOKE_TEST=true`. Even in paid mode, Telegram delivery and admin notifications remain disabled unless `SMOKE_SEND_TELEGRAM_RESULT=true` or `SMOKE_NOTIFY_ADMIN=true` respectively; those opt-ins also require `TELEGRAM_BOT_TOKEN` and `ADMIN_TELEGRAM_ID`.
 
 ## Validation and tests
 
