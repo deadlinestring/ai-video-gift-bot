@@ -1,0 +1,10 @@
+{
+  "files": [],
+  "references": [
+    { "path": "packages/config" }, { "path": "packages/shared" },
+    { "path": "packages/db" }, { "path": "packages/ai" },
+    { "path": "packages/storage" }, { "path": "packages/video" },
+    { "path": "packages/payments" }, { "path": "apps/bot" },
+    { "path": "apps/worker" }
+  ]
+}

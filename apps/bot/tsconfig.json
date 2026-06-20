@@ -1,0 +1,1 @@
+{"extends":"../../tsconfig.base.json","include":["src"],"references":[{"path":"../../packages/config"},{"path":"../../packages/db"},{"path":"../../packages/shared"},{"path":"../../packages/storage"}],"compilerOptions":{"rootDir":"src","outDir":"dist"}}

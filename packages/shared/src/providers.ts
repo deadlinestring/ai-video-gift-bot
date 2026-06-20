@@ -1,0 +1,11 @@
+import type { GiftRequest } from "./domain.js";
+
+export interface LlmProvider { readonly name: string; generateGreeting(input: GiftRequest): Promise<string>; }
+export interface TtsProvider { readonly name: string; synthesize(text: string, outputDir: string): Promise<string>; }
+export interface ImageProvider { readonly name: string; generate(prompt: string, outputDir: string): Promise<string>; }
+export interface ImageToVideoProvider { readonly name: string; animate(imagePath: string, prompt: string, outputDir: string): Promise<string>; }
+export interface StoragePutInput { key: string; data: Uint8Array | NodeJS.ReadableStream; mimeType: string; }
+export interface StoredObject { key: string; path: string; sizeBytes: number; }
+export interface StorageProvider { readonly name: string; put(input: StoragePutInput): Promise<StoredObject>; resolve(key: string): Promise<string>; exists(key: string): Promise<boolean>; }
+export interface PaymentResult { paymentId: string; status: "simulated" | "confirmed" | "failed"; testMode: boolean; }
+export interface PaymentProvider { readonly name: string; createPayment(orderId: string, amountMinor: number): Promise<PaymentResult>; verifyPayment(paymentId: string): Promise<PaymentResult>; }

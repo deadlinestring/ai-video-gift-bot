@@ -1,0 +1,72 @@
+import { mkdir, readFile, stat } from "node:fs/promises";
+import { join } from "node:path";
+import type { GiftRequest, GenerationStatusValue, ImageToVideoProvider, LlmProvider, StorageProvider, TtsProvider } from "@gift/shared";
+import { FfmpegVideoRenderer } from "@gift/video";
+
+export interface PipelineOrder extends GiftRequest { id: string; telegramChatId: bigint; paymentStatus: string; resultSentAt: Date | null; inputPhotoKey: string; }
+export interface PipelineRepository {
+  load(jobId: string): Promise<{ status: GenerationStatusValue; script: string | null; order: PipelineOrder }>;
+  transition(jobId: string, status: GenerationStatusValue, patch?: { script?: string; errorMessage?: string }): Promise<void>;
+  addAsset(orderId: string, asset: { type: "GENERATED_AUDIO" | "GENERATED_VIDEO"; storageKey: string; mimeType: string; sizeBytes: number }): Promise<void>;
+  log(orderId: string, providerType: string, providerName: string, operation: string, success: boolean, durationMs: number, errorMessage?: string): Promise<void>;
+  markProcessing(orderId: string): Promise<void>;
+  markCompleted(orderId: string): Promise<void>;
+  markFailed(orderId: string): Promise<void>;
+  markResultSent(orderId: string): Promise<void>;
+}
+export interface ResultSender { sendVideo(chatId: bigint, path: string, caption: string): Promise<void>; notifyAdmin(message: string): Promise<void>; }
+
+const allowed: Record<GenerationStatusValue, GenerationStatusValue[]> = {
+  QUEUED: ["GENERATING_SCRIPT", "FAILED"], GENERATING_SCRIPT: ["SCRIPT_READY", "FAILED"], SCRIPT_READY: ["GENERATING_VOICE", "FAILED"], GENERATING_VOICE: ["VOICE_READY", "FAILED"], VOICE_READY: ["RENDERING_VIDEO", "FAILED"], RENDERING_VIDEO: ["VIDEO_READY", "FAILED"], VIDEO_READY: ["SENDING_RESULT", "FAILED"], SENDING_RESULT: ["DONE", "FAILED"], DONE: [], FAILED: []
+};
+export function assertTransition(from: GenerationStatusValue, to: GenerationStatusValue) { if (!allowed[from].includes(to)) throw new Error(`Invalid generation transition: ${from} -> ${to}`); }
+
+export interface PipelineDependencies { repo: PipelineRepository; storage: StorageProvider; llm: LlmProvider; tts: TtsProvider; imageToVideo: ImageToVideoProvider; renderer: FfmpegVideoRenderer; sender: ResultSender; workDir: string; }
+export class GenerationPipeline {
+  constructor(private readonly d: PipelineDependencies) {}
+  private async transition(jobId: string, from: GenerationStatusValue, to: GenerationStatusValue, patch?: { script?: string; errorMessage?: string }) { assertTransition(from, to); await this.d.repo.transition(jobId, to, patch); }
+  async run(jobId: string): Promise<void> {
+    let loaded = await this.d.repo.load(jobId);
+    if (loaded.status === "DONE") return;
+    if (loaded.status !== "QUEUED") throw new Error(`Job ${jobId} cannot resume from ${loaded.status}`);
+    const { order } = loaded;
+    if (!["CONFIRMED", "SIMULATED", "NOT_REQUIRED"].includes(order.paymentStatus)) throw new Error("Generation is blocked until payment is confirmed");
+    const dir = join(this.d.workDir, order.id); await mkdir(dir, { recursive: true });
+    try {
+      await this.d.repo.markProcessing(order.id);
+      await this.transition(jobId, "QUEUED", "GENERATING_SCRIPT");
+      const t0 = Date.now(); const script = await this.d.llm.generateGreeting(order);
+      await this.d.repo.log(order.id, "LLM", this.d.llm.name, "generateGreeting", true, Date.now() - t0);
+      await this.transition(jobId, "GENERATING_SCRIPT", "SCRIPT_READY", { script });
+      await this.transition(jobId, "SCRIPT_READY", "GENERATING_VOICE");
+      const t1 = Date.now(); const audioPath = await this.d.tts.synthesize(script, dir);
+      await this.d.repo.log(order.id, "TTS", this.d.tts.name, "synthesize", true, Date.now() - t1);
+      const audio = await this.d.storage.put({ key: `orders/${order.id}/voice.wav`, data: await readFile(audioPath), mimeType: "audio/wav" });
+      await this.d.repo.addAsset(order.id, { type: "GENERATED_AUDIO", storageKey: audio.key, mimeType: "audio/wav", sizeBytes: audio.sizeBytes });
+      await this.transition(jobId, "GENERATING_VOICE", "VOICE_READY");
+      await this.transition(jobId, "VOICE_READY", "RENDERING_VIDEO");
+      const photoPath = await this.d.storage.resolve(order.inputPhotoKey);
+      if (order.productPlan !== "BASIC_VIDEO") {
+        const t2 = Date.now(); await this.d.imageToVideo.animate(photoPath, script, dir);
+        await this.d.repo.log(order.id, "IMAGE_TO_VIDEO", this.d.imageToVideo.name, "animate", true, Date.now() - t2);
+      }
+      const localVideo = join(dir, "result.mp4");
+      await this.d.renderer.renderBasic({ photoPath, audioPath, script, outputPath: localVideo });
+      const video = await this.d.storage.put({ key: `orders/${order.id}/result.mp4`, data: await readFile(localVideo), mimeType: "video/mp4" });
+      await this.d.repo.addAsset(order.id, { type: "GENERATED_VIDEO", storageKey: video.key, mimeType: "video/mp4", sizeBytes: (await stat(localVideo)).size });
+      await this.transition(jobId, "RENDERING_VIDEO", "VIDEO_READY");
+      await this.transition(jobId, "VIDEO_READY", "SENDING_RESULT");
+      if (!order.resultSentAt) { await this.d.sender.sendVideo(order.telegramChatId, video.path, "Ваше видео готово! 🎬"); await this.d.repo.markResultSent(order.id); }
+      await this.transition(jobId, "SENDING_RESULT", "DONE");
+      await this.d.repo.markCompleted(order.id);
+      await this.d.sender.notifyAdmin(`✅ Заказ ${order.id} завершён`).catch(() => undefined);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      const current = await this.d.repo.load(jobId);
+      if (current.status !== "FAILED" && current.status !== "DONE") await this.d.repo.transition(jobId, "FAILED", { errorMessage: message });
+      await this.d.repo.markFailed(order.id);
+      await this.d.sender.notifyAdmin(`❌ Заказ ${order.id} завершился ошибкой: ${message}`).catch(() => undefined);
+      throw error;
+    }
+  }
+}

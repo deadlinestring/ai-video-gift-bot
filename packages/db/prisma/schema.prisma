@@ -1,0 +1,135 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum ProductPlan {
+  BASIC_VIDEO
+  PHOTO_ANIMATION
+  AI_MOVIE
+}
+enum OrderStatus {
+  DRAFT
+  AWAITING_PAYMENT
+  PAID
+  QUEUED
+  PROCESSING
+  COMPLETED
+  FAILED
+  CANCELLED
+}
+enum PaymentStatus {
+  NOT_REQUIRED
+  PENDING
+  CONFIRMED
+  FAILED
+  REFUNDED
+  SIMULATED
+}
+enum GenerationStatus {
+  QUEUED
+  GENERATING_SCRIPT
+  SCRIPT_READY
+  GENERATING_VOICE
+  VOICE_READY
+  RENDERING_VIDEO
+  VIDEO_READY
+  SENDING_RESULT
+  DONE
+  FAILED
+}
+enum AssetType {
+  UPLOADED_PHOTO
+  GENERATED_IMAGE
+  GENERATED_AUDIO
+  GENERATED_VIDEO
+  OTHER
+}
+enum AiProviderType {
+  LLM
+  TTS
+  IMAGE
+  IMAGE_TO_VIDEO
+}
+
+model User {
+  id                 String   @id @default(cuid())
+  telegramId         BigInt   @unique
+  username           String?
+  firstName          String?
+  lastName           String?
+  languageCode       String?
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+  orders             Order[]
+}
+
+model Order {
+  id                 String        @id @default(cuid())
+  userId             String
+  user               User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  productPlan        ProductPlan
+  recipientType      String
+  occasion           String
+  style              String
+  recipientName      String
+  facts              String[]
+  status             OrderStatus   @default(DRAFT)
+  paymentStatus      PaymentStatus @default(NOT_REQUIRED)
+  resultSentAt       DateTime?
+  telegramChatId     BigInt
+  createdAt          DateTime      @default(now())
+  updatedAt          DateTime      @updatedAt
+  generationJobs     GenerationJob[]
+  assets             Asset[]
+  providerUsageLogs  ProviderUsageLog[]
+  @@index([userId, status])
+}
+
+model GenerationJob {
+  id                 String           @id @default(cuid())
+  orderId            String
+  order              Order            @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  status             GenerationStatus @default(QUEUED)
+  script             String?
+  errorMessage       String?
+  attempts           Int              @default(0)
+  startedAt          DateTime?
+  completedAt        DateTime?
+  createdAt          DateTime         @default(now())
+  updatedAt          DateTime         @updatedAt
+  @@index([status, createdAt])
+}
+
+model Asset {
+  id                 String    @id @default(cuid())
+  orderId            String
+  order              Order     @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  type               AssetType
+  storageKey         String
+  mimeType           String
+  sizeBytes          Int?
+  telegramFileId     String?
+  createdAt          DateTime  @default(now())
+  @@index([orderId, type])
+}
+
+model ProviderUsageLog {
+  id                 String         @id @default(cuid())
+  orderId            String
+  order              Order          @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  providerType       AiProviderType
+  providerName       String
+  operation          String
+  success            Boolean
+  durationMs         Int?
+  inputUnits         Int?
+  outputUnits        Int?
+  errorMessage       String?
+  createdAt          DateTime       @default(now())
+  @@index([orderId, providerType])
+}

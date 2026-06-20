@@ -1,0 +1,21 @@
+-- CreateEnum
+CREATE TYPE "ProductPlan" AS ENUM ('BASIC_VIDEO', 'PHOTO_ANIMATION', 'AI_MOVIE');
+CREATE TYPE "OrderStatus" AS ENUM ('DRAFT', 'AWAITING_PAYMENT', 'PAID', 'QUEUED', 'PROCESSING', 'COMPLETED', 'FAILED', 'CANCELLED');
+CREATE TYPE "PaymentStatus" AS ENUM ('NOT_REQUIRED', 'PENDING', 'CONFIRMED', 'FAILED', 'REFUNDED', 'SIMULATED');
+CREATE TYPE "GenerationStatus" AS ENUM ('QUEUED', 'GENERATING_SCRIPT', 'SCRIPT_READY', 'GENERATING_VOICE', 'VOICE_READY', 'RENDERING_VIDEO', 'VIDEO_READY', 'SENDING_RESULT', 'DONE', 'FAILED');
+CREATE TYPE "AssetType" AS ENUM ('UPLOADED_PHOTO', 'GENERATED_IMAGE', 'GENERATED_AUDIO', 'GENERATED_VIDEO', 'OTHER');
+CREATE TYPE "AiProviderType" AS ENUM ('LLM', 'TTS', 'IMAGE', 'IMAGE_TO_VIDEO');
+CREATE TABLE "User" ("id" TEXT NOT NULL, "telegramId" BIGINT NOT NULL, "username" TEXT, "firstName" TEXT, "lastName" TEXT, "languageCode" TEXT, "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP, "updatedAt" TIMESTAMP(3) NOT NULL, CONSTRAINT "User_pkey" PRIMARY KEY ("id"));
+CREATE UNIQUE INDEX "User_telegramId_key" ON "User"("telegramId");
+CREATE TABLE "Order" ("id" TEXT NOT NULL, "userId" TEXT NOT NULL, "productPlan" "ProductPlan" NOT NULL, "recipientType" TEXT NOT NULL, "occasion" TEXT NOT NULL, "style" TEXT NOT NULL, "recipientName" TEXT NOT NULL, "facts" TEXT[], "status" "OrderStatus" NOT NULL DEFAULT 'DRAFT', "paymentStatus" "PaymentStatus" NOT NULL DEFAULT 'NOT_REQUIRED', "resultSentAt" TIMESTAMP(3), "telegramChatId" BIGINT NOT NULL, "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP, "updatedAt" TIMESTAMP(3) NOT NULL, CONSTRAINT "Order_pkey" PRIMARY KEY ("id"));
+CREATE INDEX "Order_userId_status_idx" ON "Order"("userId", "status");
+CREATE TABLE "GenerationJob" ("id" TEXT NOT NULL, "orderId" TEXT NOT NULL, "status" "GenerationStatus" NOT NULL DEFAULT 'QUEUED', "script" TEXT, "errorMessage" TEXT, "attempts" INTEGER NOT NULL DEFAULT 0, "startedAt" TIMESTAMP(3), "completedAt" TIMESTAMP(3), "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP, "updatedAt" TIMESTAMP(3) NOT NULL, CONSTRAINT "GenerationJob_pkey" PRIMARY KEY ("id"));
+CREATE INDEX "GenerationJob_status_createdAt_idx" ON "GenerationJob"("status", "createdAt");
+CREATE TABLE "Asset" ("id" TEXT NOT NULL, "orderId" TEXT NOT NULL, "type" "AssetType" NOT NULL, "storageKey" TEXT NOT NULL, "mimeType" TEXT NOT NULL, "sizeBytes" INTEGER, "telegramFileId" TEXT, "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP, CONSTRAINT "Asset_pkey" PRIMARY KEY ("id"));
+CREATE INDEX "Asset_orderId_type_idx" ON "Asset"("orderId", "type");
+CREATE TABLE "ProviderUsageLog" ("id" TEXT NOT NULL, "orderId" TEXT NOT NULL, "providerType" "AiProviderType" NOT NULL, "providerName" TEXT NOT NULL, "operation" TEXT NOT NULL, "success" BOOLEAN NOT NULL, "durationMs" INTEGER, "inputUnits" INTEGER, "outputUnits" INTEGER, "errorMessage" TEXT, "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP, CONSTRAINT "ProviderUsageLog_pkey" PRIMARY KEY ("id"));
+CREATE INDEX "ProviderUsageLog_orderId_providerType_idx" ON "ProviderUsageLog"("orderId", "providerType");
+ALTER TABLE "Order" ADD CONSTRAINT "Order_userId_fkey" FOREIGN KEY ("userId") REFERENCES "User"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+ALTER TABLE "GenerationJob" ADD CONSTRAINT "GenerationJob_orderId_fkey" FOREIGN KEY ("orderId") REFERENCES "Order"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+ALTER TABLE "Asset" ADD CONSTRAINT "Asset_orderId_fkey" FOREIGN KEY ("orderId") REFERENCES "Order"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+ALTER TABLE "ProviderUsageLog" ADD CONSTRAINT "ProviderUsageLog_orderId_fkey" FOREIGN KEY ("orderId") REFERENCES "Order"("id") ON DELETE CASCADE ON UPDATE CASCADE;
