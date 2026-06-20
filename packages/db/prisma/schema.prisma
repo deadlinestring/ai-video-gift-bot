@@ -55,6 +55,10 @@ enum AiProviderType {
   IMAGE
   IMAGE_TO_VIDEO
 }
+enum ProviderUsageStatus {
+  SUCCESS
+  FAILED
+}
 
 model User {
   id                 String   @id @default(cuid())
@@ -126,9 +130,16 @@ model ProviderUsageLog {
   providerName       String
   operation          String
   success            Boolean
+  status             ProviderUsageStatus @default(SUCCESS)
+  model              String?
+  requestId          String?
   durationMs         Int?
   inputUnits         Int?
   outputUnits        Int?
+  promptTokens       Int?
+  completionTokens   Int?
+  totalTokens        Int?
+  estimatedCostRub   Decimal?       @db.Decimal(12, 4)
   errorMessage       String?
   createdAt          DateTime       @default(now())
   @@index([orderId, providerType])

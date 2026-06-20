@@ -14,7 +14,7 @@ Production-oriented stage-1 foundation for a Telegram bot that collects a person
 - `packages/payments` — simulated test payment provider.
 - `packages/shared` — provider interfaces, domain values, onboarding, queue payloads, safety checks.
 
-All vendor-specific integrations belong behind provider interfaces. Business logic depends only on those interfaces. The worker blocks generation unless payment is `CONFIRMED`, `SIMULATED`, or explicitly `NOT_REQUIRED`; a real paid stage should use only `CONFIRMED`.
+All vendor-specific integrations belong behind provider interfaces. Business logic depends only on those interfaces. The LLM can run in free local mock mode or through the OpenAI-compatible ProxyAPI adapter. The worker blocks generation unless payment is `CONFIRMED`, `SIMULATED`, or explicitly `NOT_REQUIRED`; a real paid stage should use only `CONFIRMED`.
 
 ## Requirements
 
@@ -62,13 +62,37 @@ The local storage directory defaults to `./storage`. The bot downloads the large
 | `ADMIN_TELEGRAM_ID` | Admin user/chat ID for lifecycle notifications |
 | `STORAGE_PROVIDER` | `local` in stage 1 |
 | `LOCAL_STORAGE_DIR` | Persistent local asset directory |
-| `LLM_PROVIDER` | `mock` in stage 1 |
+| `LLM_PROVIDER` | `mock` or `proxyapi` |
+| `LLM_BASE_URL` | OpenAI-compatible base URL; required for `proxyapi` |
+| `LLM_API_KEY` | ProxyAPI secret; required for `proxyapi` |
+| `LLM_MODEL` | ProxyAPI model identifier; required for `proxyapi` |
+| `LLM_TIMEOUT_MS` | Request timeout in milliseconds; defaults to `30000` |
 | `TTS_PROVIDER` | `mock` in stage 1 |
 | `IMAGE_PROVIDER` | `mock` in stage 1 |
 | `IMAGE_TO_VIDEO_PROVIDER` | `mock` in stage 1 |
 | `PAYMENT_PROVIDER` | `mock` in stage 1 |
 
 Unknown providers and missing/invalid variables stop startup immediately. Never commit `.env`.
+
+## LLM modes
+
+For local development without paid calls, keep the default in `.env`:
+
+```dotenv
+LLM_PROVIDER=mock
+```
+
+To generate real Russian greeting scripts through ProxyAPI, put these values in your local `.env`:
+
+```dotenv
+LLM_PROVIDER=proxyapi
+LLM_BASE_URL=https://openai.api.proxyapi.ru/v1
+LLM_API_KEY=your_proxyapi_key
+LLM_MODEL=your_model_name
+LLM_TIMEOUT_MS=30000
+```
+
+Start the bot and worker normally with `npm run dev:bot` and `npm run dev:worker`. ProxyAPI uses the OpenAI-compatible `chat/completions` endpoint and does not fall back to mock on errors. Real API keys belong only in ignored local or deployment environment variables—never commit them. Unsafe requests are rejected before a paid HTTP call is made.
 
 ## Validation and tests
 

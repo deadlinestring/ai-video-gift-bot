@@ -2,11 +2,12 @@ import { Bot, InputFile } from "grammy";
 import { Worker } from "bullmq";
 import { createAiProviders } from "@gift/ai";
 import { getConfig } from "@gift/config";
-import { AiProviderType, AssetType, GenerationStatus, OrderStatus, prisma, type Prisma } from "@gift/db";
+import { AssetType, GenerationStatus, OrderStatus, prisma, type Prisma } from "@gift/db";
 import { GENERATION_QUEUE, type GenerationQueuePayload, type GenerationStatusValue } from "@gift/shared";
 import { createStorageProvider } from "@gift/storage";
 import { FfmpegVideoRenderer } from "@gift/video";
 import { GenerationPipeline, type PipelineRepository } from "./pipeline.js";
+import { toProviderUsageCreateData } from "./provider-usage.js";
 
 const config = getConfig();
 const providers = createAiProviders(config);
@@ -28,7 +29,7 @@ const repo: PipelineRepository = {
     await prisma.generationJob.update({ where: { id: jobId }, data });
   },
   async addAsset(orderId, asset) { await prisma.asset.upsert({ where: { id: `${orderId}:${asset.type}` }, create: { id: `${orderId}:${asset.type}`, orderId, type: asset.type as AssetType, storageKey: asset.storageKey, mimeType: asset.mimeType, sizeBytes: asset.sizeBytes }, update: { storageKey: asset.storageKey, mimeType: asset.mimeType, sizeBytes: asset.sizeBytes } }); },
-  async log(orderId, providerType, providerName, operation, success, durationMs, errorMessage) { await prisma.providerUsageLog.create({ data: { orderId, providerType: providerType as AiProviderType, providerName, operation, success, durationMs, ...(errorMessage ? { errorMessage } : {}) } }); },
+  async log(orderId, entry) { await prisma.providerUsageLog.create({ data: toProviderUsageCreateData(orderId, entry) as Prisma.ProviderUsageLogUncheckedCreateInput }); },
   async markProcessing(orderId) { await prisma.order.update({ where: { id: orderId }, data: { status: OrderStatus.PROCESSING } }); },
   async markCompleted(orderId) { await prisma.order.update({ where: { id: orderId }, data: { status: OrderStatus.COMPLETED } }); },
   async markFailed(orderId) { await prisma.order.update({ where: { id: orderId }, data: { status: OrderStatus.FAILED } }); },

@@ -1,14 +1,15 @@
 import { mkdir, readFile, stat } from "node:fs/promises";
 import { join } from "node:path";
-import type { GiftRequest, GenerationStatusValue, ImageToVideoProvider, LlmProvider, StorageProvider, TtsProvider } from "@gift/shared";
+import type { GiftRequest, GenerationStatusValue, ImageToVideoProvider, LlmProvider, LlmUsageMetadata, StorageProvider, TtsProvider } from "@gift/shared";
 import { FfmpegVideoRenderer } from "@gift/video";
 
 export interface PipelineOrder extends GiftRequest { id: string; telegramChatId: bigint; paymentStatus: string; resultSentAt: Date | null; inputPhotoKey: string; }
+export interface ProviderLogEntry extends Partial<LlmUsageMetadata> { providerType: string; providerName: string; operation: string; success: boolean; durationMs: number; errorMessage?: string; }
 export interface PipelineRepository {
   load(jobId: string): Promise<{ status: GenerationStatusValue; script: string | null; order: PipelineOrder }>;
   transition(jobId: string, status: GenerationStatusValue, patch?: { script?: string; errorMessage?: string }): Promise<void>;
   addAsset(orderId: string, asset: { type: "GENERATED_AUDIO" | "GENERATED_VIDEO"; storageKey: string; mimeType: string; sizeBytes: number }): Promise<void>;
-  log(orderId: string, providerType: string, providerName: string, operation: string, success: boolean, durationMs: number, errorMessage?: string): Promise<void>;
+  log(orderId: string, entry: ProviderLogEntry): Promise<void>;
   markProcessing(orderId: string): Promise<void>;
   markCompleted(orderId: string): Promise<void>;
   markFailed(orderId: string): Promise<void>;
@@ -35,12 +36,19 @@ export class GenerationPipeline {
     try {
       await this.d.repo.markProcessing(order.id);
       await this.transition(jobId, "QUEUED", "GENERATING_SCRIPT");
-      const t0 = Date.now(); const script = await this.d.llm.generateGreeting(order);
-      await this.d.repo.log(order.id, "LLM", this.d.llm.name, "generateGreeting", true, Date.now() - t0);
+      const t0 = Date.now(); let llmUsage: LlmUsageMetadata | undefined; let script: string;
+      try {
+        script = await this.d.llm.generateGreeting(order, { onUsage: usage => { llmUsage = usage; } });
+        await this.d.repo.log(order.id, { providerType: "LLM", providerName: this.d.llm.name, operation: "generateGreeting", success: true, durationMs: Date.now() - t0, ...llmUsage });
+      } catch (error) {
+        const errorMessage = error instanceof Error ? error.message : String(error);
+        await this.d.repo.log(order.id, { providerType: "LLM", providerName: this.d.llm.name, operation: "generateGreeting", success: false, durationMs: Date.now() - t0, errorMessage, ...llmUsage });
+        throw error;
+      }
       await this.transition(jobId, "GENERATING_SCRIPT", "SCRIPT_READY", { script });
       await this.transition(jobId, "SCRIPT_READY", "GENERATING_VOICE");
       const t1 = Date.now(); const audioPath = await this.d.tts.synthesize(script, dir);
-      await this.d.repo.log(order.id, "TTS", this.d.tts.name, "synthesize", true, Date.now() - t1);
+      await this.d.repo.log(order.id, { providerType: "TTS", providerName: this.d.tts.name, operation: "synthesize", success: true, durationMs: Date.now() - t1 });
       const audio = await this.d.storage.put({ key: `orders/${order.id}/voice.wav`, data: await readFile(audioPath), mimeType: "audio/wav" });
       await this.d.repo.addAsset(order.id, { type: "GENERATED_AUDIO", storageKey: audio.key, mimeType: "audio/wav", sizeBytes: audio.sizeBytes });
       await this.transition(jobId, "GENERATING_VOICE", "VOICE_READY");
@@ -48,7 +56,7 @@ export class GenerationPipeline {
       const photoPath = await this.d.storage.resolve(order.inputPhotoKey);
       if (order.productPlan !== "BASIC_VIDEO") {
         const t2 = Date.now(); await this.d.imageToVideo.animate(photoPath, script, dir);
-        await this.d.repo.log(order.id, "IMAGE_TO_VIDEO", this.d.imageToVideo.name, "animate", true, Date.now() - t2);
+        await this.d.repo.log(order.id, { providerType: "IMAGE_TO_VIDEO", providerName: this.d.imageToVideo.name, operation: "animate", success: true, durationMs: Date.now() - t2 });
       }
       const localVideo = join(dir, "result.mp4");
       await this.d.renderer.renderBasic({ photoPath, audioPath, script, outputPath: localVideo });

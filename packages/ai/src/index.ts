@@ -1,6 +1,9 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { GiftRequest, ImageProvider, ImageToVideoProvider, LlmProvider, TtsProvider } from "@gift/shared";
+import { ProxyApiLlmProvider } from "./proxyapi.js";
+export * from "./prompt.js";
+export * from "./proxyapi.js";
 
 export class MockLlmProvider implements LlmProvider {
   readonly name = "mock";
@@ -49,8 +52,14 @@ export class MockImageToVideoProvider implements ImageToVideoProvider {
   }
 }
 
-export interface AiProviderConfig { LLM_PROVIDER: string; TTS_PROVIDER: string; IMAGE_PROVIDER: string; IMAGE_TO_VIDEO_PROVIDER: string; }
+export interface AiProviderConfig { LLM_PROVIDER: string; LLM_BASE_URL?: string | undefined; LLM_API_KEY?: string | undefined; LLM_MODEL?: string | undefined; LLM_TIMEOUT_MS?: number | undefined; TTS_PROVIDER: string; IMAGE_PROVIDER: string; IMAGE_TO_VIDEO_PROVIDER: string; }
 export function createAiProviders(config: AiProviderConfig) {
-  if ([config.LLM_PROVIDER, config.TTS_PROVIDER, config.IMAGE_PROVIDER, config.IMAGE_TO_VIDEO_PROVIDER].some(x => x !== "mock")) throw new Error("Unsupported AI provider configured");
-  return { llm: new MockLlmProvider(), tts: new MockTtsProvider(), image: new MockImageProvider(), imageToVideo: new MockImageToVideoProvider() };
+  if ([config.TTS_PROVIDER, config.IMAGE_PROVIDER, config.IMAGE_TO_VIDEO_PROVIDER].some(x => x !== "mock")) throw new Error("Unsupported non-LLM AI provider configured");
+  let llm: LlmProvider;
+  if (config.LLM_PROVIDER === "mock") llm = new MockLlmProvider();
+  else if (config.LLM_PROVIDER === "proxyapi") {
+    if (!config.LLM_BASE_URL || !config.LLM_API_KEY || !config.LLM_MODEL) throw new Error("ProxyAPI LLM configuration is incomplete");
+    llm = new ProxyApiLlmProvider({ baseUrl: config.LLM_BASE_URL, apiKey: config.LLM_API_KEY, model: config.LLM_MODEL, timeoutMs: config.LLM_TIMEOUT_MS ?? 30_000 });
+  } else throw new Error(`Unsupported LLM provider: ${config.LLM_PROVIDER}`);
+  return { llm, tts: new MockTtsProvider(), image: new MockImageProvider(), imageToVideo: new MockImageToVideoProvider() };
 }

@@ -1,6 +1,15 @@
 import type { GiftRequest } from "./domain.js";
 
-export interface LlmProvider { readonly name: string; generateGreeting(input: GiftRequest): Promise<string>; }
+export interface LlmUsageMetadata {
+  model: string;
+  requestId?: string;
+  promptTokens?: number;
+  completionTokens?: number;
+  totalTokens?: number;
+  estimatedCostRub?: number | null;
+}
+export interface LlmCallOptions { onUsage?: (usage: LlmUsageMetadata) => void; }
+export interface LlmProvider { readonly name: string; generateGreeting(input: GiftRequest, options?: LlmCallOptions): Promise<string>; }
 export interface TtsProvider { readonly name: string; synthesize(text: string, outputDir: string): Promise<string>; }
 export interface ImageProvider { readonly name: string; generate(prompt: string, outputDir: string): Promise<string>; }
 export interface ImageToVideoProvider { readonly name: string; animate(imagePath: string, prompt: string, outputDir: string): Promise<string>; }

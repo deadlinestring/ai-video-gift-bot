@@ -9,11 +9,20 @@ const schema = z.object({
   ADMIN_TELEGRAM_ID: z.coerce.bigint().positive(),
   STORAGE_PROVIDER: z.literal("local").default("local"),
   LOCAL_STORAGE_DIR: z.string().min(1).default("./storage"),
-  LLM_PROVIDER: z.literal("mock").default("mock"),
+  LLM_PROVIDER: z.enum(["mock", "proxyapi"]).default("mock"),
+  LLM_BASE_URL: z.string().url().optional(),
+  LLM_API_KEY: z.string().min(1).optional(),
+  LLM_MODEL: z.string().min(1).optional(),
+  LLM_TIMEOUT_MS: z.coerce.number().int().positive().max(120_000).default(30_000),
   TTS_PROVIDER: z.literal("mock").default("mock"),
   IMAGE_PROVIDER: z.literal("mock").default("mock"),
   IMAGE_TO_VIDEO_PROVIDER: z.literal("mock").default("mock"),
   PAYMENT_PROVIDER: z.literal("mock").default("mock")
+}).superRefine((value, context) => {
+  if (value.LLM_PROVIDER !== "proxyapi") return;
+  for (const key of ["LLM_BASE_URL", "LLM_API_KEY", "LLM_MODEL"] as const) {
+    if (!value[key]) context.addIssue({ code: z.ZodIssueCode.custom, path: [key], message: `${key} is required when LLM_PROVIDER=proxyapi` });
+  }
 });
 export type AppConfig = z.infer<typeof schema>;
 export const parseConfig = (env: NodeJS.ProcessEnv): AppConfig => schema.parse(env);
