@@ -16,9 +16,10 @@ const telegram = new Bot(config.TELEGRAM_BOT_TOKEN);
 
 const repo: PipelineRepository = {
   async load(jobId) {
-    const job = await prisma.generationJob.findUniqueOrThrow({ where: { id: jobId }, include: { order: { include: { assets: { where: { type: AssetType.UPLOADED_PHOTO }, take: 1 } } } } });
-    const photo = job.order.assets[0]; if (!photo) throw new Error("Uploaded photo asset is missing");
-    return { status: job.status as GenerationStatusValue, script: job.script, order: { id: job.order.id, productPlan: job.order.productPlan, recipientType: job.order.recipientType as never, occasion: job.order.occasion as never, style: job.order.style as never, recipientName: job.order.recipientName, facts: job.order.facts, telegramChatId: job.order.telegramChatId, paymentStatus: job.order.paymentStatus, resultSentAt: job.order.resultSentAt, inputPhotoKey: photo.storageKey } };
+    const job = await prisma.generationJob.findUniqueOrThrow({ where: { id: jobId }, include: { order: { include: { assets: { where: { type: { in: [AssetType.UPLOADED_PHOTO, AssetType.GENERATED_AUDIO] } } } } } } });
+    const photo = job.order.assets.find(asset => asset.type === AssetType.UPLOADED_PHOTO); if (!photo) throw new Error("Uploaded photo asset is missing");
+    const audio = job.order.assets.find(asset => asset.type === AssetType.GENERATED_AUDIO);
+    return { status: job.status as GenerationStatusValue, script: job.script, order: { id: job.order.id, productPlan: job.order.productPlan, recipientType: job.order.recipientType as never, occasion: job.order.occasion as never, style: job.order.style as never, recipientName: job.order.recipientName, facts: job.order.facts, telegramChatId: job.order.telegramChatId, paymentStatus: job.order.paymentStatus, resultSentAt: job.order.resultSentAt, inputPhotoKey: photo.storageKey, ...(audio ? { existingAudio: { storageKey: audio.storageKey, mimeType: audio.mimeType, sizeBytes: audio.sizeBytes } } : {}) } };
   },
   async transition(jobId, status, patch) {
     const data: Prisma.GenerationJobUpdateInput = { status: status as GenerationStatus, ...(status === "GENERATING_SCRIPT" ? { attempts: { increment: 1 } } : {}) };

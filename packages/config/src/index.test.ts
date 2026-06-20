@@ -5,6 +5,8 @@ describe("config", () => {
   it("selects mock providers from env", () => expect(parseConfig(base).LLM_PROVIDER).toBe("mock"));
   it("accepts complete ProxyAPI configuration", () => expect(parseConfig({ ...base, LLM_PROVIDER: "proxyapi", LLM_BASE_URL: "https://openai.api.proxyapi.ru/v1", LLM_API_KEY: "secret", LLM_MODEL: "model" }).LLM_PROVIDER).toBe("proxyapi"));
   it("rejects incomplete ProxyAPI configuration", () => expect(() => parseConfig({ ...base, LLM_PROVIDER: "proxyapi" })).toThrow());
+  it("accepts complete GenAPI TTS configuration", () => expect(parseConfig({ ...base, TTS_PROVIDER: "genapi", TTS_BASE_URL: "https://api.gen-api.ru", TTS_API_KEY: "secret", TTS_MODEL: "tts-turbo", TTS_VOICE_ID: "Alice" }).TTS_PROVIDER).toBe("genapi"));
+  it("rejects incomplete GenAPI TTS configuration", () => expect(() => parseConfig({ ...base, TTS_PROVIDER: "genapi" })).toThrow());
   it("rejects unsupported providers", () => expect(() => parseConfig({ ...base, LLM_PROVIDER: "paid" })).toThrow());
   it("requires secrets", () => { const { TELEGRAM_BOT_TOKEN: _, ...missing } = base; expect(() => parseConfig(missing)).toThrow(); });
 });

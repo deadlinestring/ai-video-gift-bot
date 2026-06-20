@@ -1,10 +1,10 @@
 import { mkdir, readFile, stat } from "node:fs/promises";
 import { join } from "node:path";
-import type { GiftRequest, GenerationStatusValue, ImageToVideoProvider, LlmProvider, LlmUsageMetadata, StorageProvider, TtsProvider } from "@gift/shared";
+import type { GiftRequest, GenerationStatusValue, ImageToVideoProvider, LlmProvider, LlmUsageMetadata, StorageProvider, TtsProvider, TtsUsageMetadata } from "@gift/shared";
 import { FfmpegVideoRenderer } from "@gift/video";
 
-export interface PipelineOrder extends GiftRequest { id: string; telegramChatId: bigint; paymentStatus: string; resultSentAt: Date | null; inputPhotoKey: string; }
-export interface ProviderLogEntry extends Partial<LlmUsageMetadata> { providerType: string; providerName: string; operation: string; success: boolean; durationMs: number; errorMessage?: string; }
+export interface PipelineOrder extends GiftRequest { id: string; telegramChatId: bigint; paymentStatus: string; resultSentAt: Date | null; inputPhotoKey: string; existingAudio?: { storageKey: string; mimeType: string; sizeBytes: number | null }; }
+export interface ProviderLogEntry extends Partial<LlmUsageMetadata & TtsUsageMetadata> { providerType: string; providerName: string; operation: string; success: boolean; durationMs: number; errorMessage?: string; }
 export interface PipelineRepository {
   load(jobId: string): Promise<{ status: GenerationStatusValue; script: string | null; order: PipelineOrder }>;
   transition(jobId: string, status: GenerationStatusValue, patch?: { script?: string; errorMessage?: string }): Promise<void>;
@@ -47,10 +47,23 @@ export class GenerationPipeline {
       }
       await this.transition(jobId, "GENERATING_SCRIPT", "SCRIPT_READY", { script });
       await this.transition(jobId, "SCRIPT_READY", "GENERATING_VOICE");
-      const t1 = Date.now(); const audioPath = await this.d.tts.synthesize(script, dir);
-      await this.d.repo.log(order.id, { providerType: "TTS", providerName: this.d.tts.name, operation: "synthesize", success: true, durationMs: Date.now() - t1 });
-      const audio = await this.d.storage.put({ key: `orders/${order.id}/voice.wav`, data: await readFile(audioPath), mimeType: "audio/wav" });
-      await this.d.repo.addAsset(order.id, { type: "GENERATED_AUDIO", storageKey: audio.key, mimeType: "audio/wav", sizeBytes: audio.sizeBytes });
+      let audioPath: string;
+      if (order.existingAudio && await this.d.storage.exists(order.existingAudio.storageKey)) audioPath = await this.d.storage.resolve(order.existingAudio.storageKey);
+      else {
+        const t1 = Date.now(); let ttsUsage: TtsUsageMetadata | undefined;
+        try {
+          const generated = await this.d.tts.synthesize(script, dir, { style: order.style, storage: this.d.storage, storageKey: `orders/${order.id}/voice`, onUsage: usage => { ttsUsage = usage; } });
+          audioPath = generated.path;
+          let storageKey = generated.storageKey; let sizeBytes = generated.sizeBytes;
+          if (!storageKey) { const stored = await this.d.storage.put({ key: `orders/${order.id}/voice.${generated.mimeType === "audio/mpeg" ? "mp3" : "wav"}`, data: await readFile(generated.path), mimeType: generated.mimeType }); storageKey = stored.key; sizeBytes = stored.sizeBytes; }
+          await this.d.repo.addAsset(order.id, { type: "GENERATED_AUDIO", storageKey, mimeType: generated.mimeType, sizeBytes });
+          await this.d.repo.log(order.id, { providerType: "TTS", providerName: this.d.tts.name, operation: "synthesize", success: true, durationMs: Date.now() - t1, ...ttsUsage });
+        } catch (error) {
+          const errorMessage = error instanceof Error ? error.message : String(error);
+          await this.d.repo.log(order.id, { providerType: "TTS", providerName: this.d.tts.name, operation: "synthesize", success: false, durationMs: Date.now() - t1, errorMessage, ...ttsUsage });
+          throw error;
+        }
+      }
       await this.transition(jobId, "GENERATING_VOICE", "VOICE_READY");
       await this.transition(jobId, "VOICE_READY", "RENDERING_VIDEO");
       const photoPath = await this.d.storage.resolve(order.inputPhotoKey);

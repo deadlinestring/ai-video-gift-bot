@@ -1,6 +1,6 @@
 # Telegram AI Video Gift Bot
 
-Production-oriented stage-1 foundation for a Telegram bot that collects a personalized video-gift request and processes it asynchronously with mock providers. No paid AI API is called.
+Production-oriented foundation for a Telegram bot that collects a personalized video-gift request and processes it asynchronously. Mock providers are the default; optional ProxyAPI LLM and GenAPI TTS adapters make paid calls only when explicitly configured.
 
 ## Architecture
 
@@ -8,13 +8,13 @@ Production-oriented stage-1 foundation for a Telegram bot that collects a person
 - `apps/worker` — idempotent generation pipeline, provider usage logging, ffmpeg rendering, Telegram delivery.
 - `packages/config` — strict, fail-fast environment validation.
 - `packages/db` — Prisma schema/client and initial PostgreSQL migration.
-- `packages/ai` — AI contracts implementation with mock LLM/TTS/image/video providers.
+- `packages/ai` — AI contracts with mock providers plus opt-in ProxyAPI LLM and GenAPI ElevenLabs TTS adapters.
 - `packages/storage` — swappable storage contract and path-safe local implementation.
 - `packages/video` — vertical H.264 MP4 renderer with zoom/pan, audio, and subtitles.
 - `packages/payments` — simulated test payment provider.
 - `packages/shared` — provider interfaces, domain values, onboarding, queue payloads, safety checks.
 
-All vendor-specific integrations belong behind provider interfaces. Business logic depends only on those interfaces. The LLM can run in free local mock mode or through the OpenAI-compatible ProxyAPI adapter. The worker blocks generation unless payment is `CONFIRMED`, `SIMULATED`, or explicitly `NOT_REQUIRED`; a real paid stage should use only `CONFIRMED`.
+All vendor-specific integrations belong behind provider interfaces. Business logic depends only on those interfaces. LLM and TTS can run in local mock mode or through their configured real adapters. The worker blocks generation unless payment is `CONFIRMED`, `SIMULATED`, or explicitly `NOT_REQUIRED`; a real paid stage should use only `CONFIRMED`.
 
 ## Requirements
 
@@ -67,7 +67,14 @@ The local storage directory defaults to `./storage`. The bot downloads the large
 | `LLM_API_KEY` | ProxyAPI secret; required for `proxyapi` |
 | `LLM_MODEL` | ProxyAPI model identifier; required for `proxyapi` |
 | `LLM_TIMEOUT_MS` | Request timeout in milliseconds; defaults to `30000` |
-| `TTS_PROVIDER` | `mock` in stage 1 |
+| `TTS_PROVIDER` | `mock` or `genapi` |
+| `TTS_BASE_URL` | GenAPI base URL; required for `genapi` |
+| `TTS_API_KEY` | GenAPI secret; required for `genapi` |
+| `TTS_MODEL` | GenAPI network ID, such as `tts-turbo` |
+| `TTS_VOICE_ID` | Preconfigured GenAPI/ElevenLabs voice; no voice cloning |
+| `TTS_TIMEOUT_MS` | Overall synthesis timeout; defaults to `120000` |
+| `TTS_POLL_INTERVAL_MS` | Delay between task polls; defaults to `3000` |
+| `TTS_MAX_POLL_ATTEMPTS` | Maximum status polls; defaults to `40` |
 | `IMAGE_PROVIDER` | `mock` in stage 1 |
 | `IMAGE_TO_VIDEO_PROVIDER` | `mock` in stage 1 |
 | `PAYMENT_PROVIDER` | `mock` in stage 1 |
@@ -94,6 +101,29 @@ LLM_TIMEOUT_MS=30000
 
 Start the bot and worker normally with `npm run dev:bot` and `npm run dev:worker`. ProxyAPI uses the OpenAI-compatible `chat/completions` endpoint and does not fall back to mock on errors. Real API keys belong only in ignored local or deployment environment variables—never commit them. Unsafe requests are rejected before a paid HTTP call is made.
 
+## TTS modes
+
+For local development with silent placeholder audio:
+
+```dotenv
+TTS_PROVIDER=mock
+```
+
+For real ElevenLabs TTS through GenAPI, configure your local `.env`:
+
+```dotenv
+TTS_PROVIDER=genapi
+TTS_BASE_URL=https://api.gen-api.ru
+TTS_API_KEY=your_genapi_key
+TTS_MODEL=tts-turbo
+TTS_VOICE_ID=your_voice_id
+TTS_TIMEOUT_MS=120000
+TTS_POLL_INTERVAL_MS=3000
+TTS_MAX_POLL_ATTEMPTS=40
+```
+
+Run the bot and worker with the same commands shown above. The worker submits an asynchronous GenAPI task, polls it, downloads the temporary result, and persists the audio through the configured `StorageProvider`. It never silently falls back to mock. Retries reuse an existing generated-audio asset instead of creating another paid task. Use only a licensed/preconfigured voice; this integration does not clone or impersonate real people. Never commit a real GenAPI key.
+
 ## Validation and tests
 
 ```bash
@@ -102,7 +132,7 @@ npm run typecheck
 npm test
 ```
 
-Tests cover provider selection, onboarding transitions, content safety, local asset creation, the complete status sequence, failure handling, retry-safe completed delivery, and BASIC_VIDEO with mocks.
+Tests cover provider selection, onboarding transitions, content safety, local asset creation, GenAPI task polling/download/failures, usage logging, retry-safe paid-call behavior, the complete status sequence, and BASIC_VIDEO with mocks.
 
 ## Containers
 
